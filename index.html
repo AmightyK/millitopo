@@ -1,0 +1,680 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MilliTopo | Millisecond Visual Navigation on Jetson Orin — HCM-UTE</title>
+<meta name="description" content="MilliTopo recognizes a recorded route in 5.8 ms on a Jetson Orin Nano with one camera, a 1.69M-parameter encoder, and 1.41 MB of global map RAM for a 20.8 km city.">
+<meta property="og:title" content="MilliTopo: recognizing a recorded route in 5.8 ms on Jetson Orin">
+<meta property="og:description" content="One camera, a 1.69M encoder, and 1.41 MB global RAM for a 20.8 km city map.">
+<meta property="og:image" content="media/cover.webp">
+<link rel="icon" href="media/hcmute.png">
+<link rel="stylesheet" href="lib/leaflet.css">
+<link rel="stylesheet" href="style.css?v=11">
+</head>
+<body>
+
+<div class="top"><div class="in">
+  <span data-i18n="top.faculty">Faculty of Mechanical Engineering</span>
+  <div class="top-right">
+    <a href="https://hcmute.edu.vn/en" target="_blank" rel="noopener">hcmute.edu.vn</a>
+    <div class="lang-toggle" role="group" aria-label="Language">
+      <button type="button" id="lang-en" aria-pressed="true">EN</button>
+      <button type="button" id="lang-vi" aria-pressed="false">VI</button>
+    </div>
+  </div>
+</div></div>
+
+<nav><div class="in">
+  <a class="brand" href="#top">
+    <img src="media/hcmute.png" alt="HCM-UTE" width="46" height="46">
+    <span><b>MilliTopo</b><span data-i18n="brand.sub">Ho Chi Minh City University of Technology and Engineering</span></span>
+  </a>
+  <span class="menu">
+    <a href="#city" data-i18n="nav.city">Route demo</a>
+    <a href="#drive" data-i18n="nav.drive">Self-driving</a>
+    <a href="#size" data-i18n="nav.size">Speed &amp; map</a>
+    <a href="#distill" data-i18n="nav.distill">Distillation</a>
+    <a href="#method" data-i18n="nav.method">Method</a>
+    <a href="#results" data-i18n="nav.results">Results</a>
+  </span>
+</div></nav>
+
+<header id="top">
+  <div class="in title">
+    <div>
+      <h1>MilliTopo</h1>
+      <p class="tagline" data-i18n="hero.tagline">Recognizing a recorded route in 5.8 milliseconds on a Jetson Orin Nano, without GPS</p>
+    </div>
+    <div>
+      <p data-i18n="hero.lead">Drive a route once in daylight to store compact features and turn commands. On later trips, MilliTopo locates the car with one camera, wheel speed and a gyroscope — on a Jetson Orin Nano Super, with zero repeat GPS.</p>
+      <!-- AUTHORS: <p class="by">Author One, Author Two</p> -->
+      <p class="go">
+        <a class="btn" href="#city" data-i18n="hero.cta1">See it on real streets</a>
+        <a class="btn line" href="#method" data-i18n="hero.cta2">See how it works</a>
+      </p>
+    </div>
+  </div>
+  <dl class="in hero-metrics">
+    <div><dt>5.8 ms</dt><dd><b data-i18n="hm.1_b">Per frame on Jetson Orin</b><span data-i18n="hm.1_s">GPU · 21.4 ms on ARM CPU only</span></dd></div>
+    <div><dt>1.69M</dt><dd><b data-i18n="hm.2_b">Distilled parameters</b><span data-i18n="hm.2_s">115.5M teachers → 0 ms live</span></dd></div>
+    <div><dt>1.41 MB</dt><dd><b data-i18n="hm.3_b">Global RAM for 20.8 km</b><span data-i18n="hm.3_s">12,203 places · 40 B 1-bit</span></dd></div>
+    <div><dt data-i18n="hm.4_v">0% GPS</dt><dd><b data-i18n="hm.4_b">On every repeat drive</b><span data-i18n="hm.4_s">1 camera + wheel + gyro</span></dd></div>
+  </dl>
+</header>
+
+<section class="in compare" aria-label="Matched photo comparison">
+  <div class="card">
+    <div class="wipe" id="wipe">
+      <img class="live" alt="">
+      <img class="map" alt="">
+      <span class="tag l" data-i18n="wipe.tag_live">What the car sees now</span>
+      <span class="tag r" data-i18n="wipe.tag_map">Found in the map</span>
+      <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6l-6 6 6 6M15 6l6 6-6 6"/></svg><b data-i18n="wipe.drag">Drag to compare</b></i>
+      <input type="range" id="wipe-at" min="0" max="100" step="0.1" value="50" aria-label="Move split border">
+    </div>
+    <div class="told" id="wipe-told" aria-live="polite"><small></small><h2></h2><p></p></div>
+  </div>
+  <div class="groups" id="wipe-groups" role="group" aria-label="Scenes"></div>
+  <div class="scenes" id="wipe-tabs" role="group" aria-label="Scene"></div>
+  <p class="note" data-i18n="wipe.note">Example photos from real cached encodings (0% Vietnam in training). Full scores under <a href="#results">Results</a>.</p>
+</section>
+
+<section id="city"><div class="in">
+  <div class="head">
+    <h2 data-i18n="city.h2">Drive a route once, and the car knows the way</h2>
+    <p data-i18n="city.lead">On the first drive the car stores a compact feature and a turn command every two meters. On a later drive it recognizes each place by camera and reads the command back, without GPS.</p>
+  </div>
+  <div class="places" id="places" role="group" aria-label="Place"></div>
+  <div class="ride">
+    <figure class="now">
+      <img id="ride-live" alt="">
+      <span class="tag l" id="ride-tag"></span>
+      <div class="sign" id="ride-sign"><svg viewBox="0 0 48 48" aria-hidden="true"><path/></svg><b></b></div>
+    </figure>
+    <figure class="was" id="ride-was">
+      <img id="ride-map" alt="">
+      <span class="tag l" data-i18n="city.tag_map">Place it recognizes</span>
+      <b id="ride-ok"></b>
+      <p><b id="ride-cnt">0</b><span data-i18n="city.store_lbl">Storing the places</span></p>
+    </figure>
+    <div class="way">
+      <div id="map" role="application" aria-label="Street map"></div>
+      <svg id="way" role="img" aria-label="Route from above"></svg>
+    </div>
+  </div>
+  <div class="run">
+    <button class="btn" id="ride-go" type="button"></button>
+    <input type="range" id="ride-at" min="0" value="0" step="1" aria-label="Position in the two drives">
+  </div>
+  <p class="says" id="ride-says"></p>
+  <p class="note" data-i18n="city.note">Both Ho Chi Minh City routes use OpenStreetMap tiles and KartaView street photos (CC BY-SA 4.0), localized by MilliTopo with zero Vietnam training data. Toronto and Ithaca show metric route geometry. Route drives show MilliTopo at sampled frames. Ithaca365 and Ho Chi Minh City repeat odometry is synthesized from reference positions; Ho Chi Minh City counts a place as right within 25 m.</p>
+</div></section>
+
+<section class="dark" id="drive"><div class="in">
+  <div class="head">
+    <h2 data-i18n="drive.h2">Telling a driving controller where to turn</h2>
+    <p data-i18n="drive.lead">A lane follower can keep the car on the road, but the camera alone does not say which way the route goes at a junction. MilliTopo recognizes the place on a 20.8 km city map and sends the turn command.</p>
+  </div>
+
+  <div class="ask">
+    <figure>
+      <img src="media/junction.webp" width="960" height="540" alt="Camera view before a junction">
+      <svg id="ask-path" viewBox="0 0 960 540" aria-hidden="true"><path/><path/></svg>
+    </figure>
+    <div>
+      <h3 data-i18n="ask.h3">Same image, three commands</h3>
+      <p data-i18n="ask.p">Choose a command to see the path the controller follows at this junction.</p>
+      <div class="orders" id="orders" role="group" aria-label="Command"></div>
+    </div>
+  </div>
+
+  <h3 class="loop" data-i18n="arch.h3">How MilliTopo's command steers the driving controller</h3>
+  <div class="scroll" tabindex="0">
+    <svg class="arch" id="arch" viewBox="0 0 1160 470" role="img" aria-label="MilliTopo closed-loop steering controller">
+      <rect class="frame" x="172" y="124" width="822" height="334"/>
+      <rect class="head" x="418" y="164" width="564" height="206"/>
+      <g class="feed"><path d="M75 210V62H172M150 254H182M392 254H428M400 254V336H572M556 254H572M692 254H710M830 254H848M635 318V300M773 318V300M911 318V300M968 254H1004M314 298V414H428"/></g>
+      <g class="order"><path d="M400 62H424M495 104V202M495 184H911V202M635 184V202"/></g>
+      <g class="tips"><path d="M178 62l-11-6v12zM188 254l-11-6v12zM434 254l-11-6v12zM578 336l-11-6v12zM578 254l-11-6v12zM716 254l-11-6v12zM854 254l-11-6v12zM635 298l-6 11h12zM773 298l-6 11h12zM911 298l-6 11h12zM1010 254l-11-6v12zM434 414l-11-6v12z"/></g>
+      <g class="tips order"><path d="M430 62l-11-6v12zM495 208l-6-11h12zM635 208l-6-11h12zM911 208l-6-11h12z"/></g>
+
+      <svg x="0" y="208" width="150" height="92" viewBox="0 0 960 540"><image href="media/junction.webp" width="960" height="540" preserveAspectRatio="xMidYMid slice"/></svg>
+      <rect class="jepa" x="178" y="20" width="222" height="84"/>
+      <rect class="said" x="430" y="20" width="186" height="84"/>
+      <svg x="440" y="38" width="48" height="48" viewBox="0 0 48 48"><path class="icon" id="arch-icon"/></svg>
+
+      <g class="slab">
+        <path class="top" d="M192 196l12-12h10l-12 12z"/><path class="side" d="M202 196l12-12v118l-12 12z"/><rect x="192" y="196" width="10" height="118"/>
+        <path class="top" d="M232 212l12-12h18l-12 12z"/><path class="side" d="M250 212l12-12v86l-12 12z"/><rect x="232" y="212" width="18" height="86"/>
+        <path class="top" d="M280 227l12-12h28l-12 12z"/><path class="side" d="M308 227l12-12v56l-12 12z"/><rect x="280" y="227" width="28" height="56"/>
+        <path class="top" d="M338 240l12-12h40l-12 12z"/><path class="side" d="M378 240l12-12v32l-12 12z"/><rect x="338" y="240" width="40" height="32"/>
+      </g>
+
+      <g class="part">
+        <rect x="434" y="208" width="122" height="90"/>
+        <rect x="584" y="202" width="114" height="86"/>
+        <rect x="578" y="208" width="114" height="90"/>
+        <rect x="722" y="202" width="114" height="86"/>
+        <rect x="716" y="208" width="114" height="90"/>
+        <rect x="854" y="208" width="114" height="90"/>
+        <rect x="578" y="318" width="390" height="36"/>
+      </g>
+
+      <g class="five">
+        <path d="M495 292Q486 266 447 242"/>
+        <path d="M495 292Q490 266 471 242"/>
+        <path d="M495 292V242"/>
+        <path d="M495 292Q500 266 519 242"/>
+        <path d="M495 292Q504 266 543 242"/>
+      </g>
+      <g class="arch-bars">
+        <rect x="875" y="278" width="10" height="10"/>
+        <rect x="890" y="271" width="10" height="17"/>
+        <rect x="905" y="250" width="10" height="38"/>
+        <rect x="920" y="274" width="10" height="14"/>
+        <rect x="935" y="280" width="10" height="8"/>
+      </g>
+
+      <g class="spare"><rect x="434" y="386" width="232" height="56"/></g>
+
+      <svg x="1010" y="208" width="150" height="92" viewBox="0 0 960 540">
+        <image href="media/junction.webp" width="960" height="540" preserveAspectRatio="xMidYMid slice"/>
+        <path class="out" id="arch-path"/>
+      </svg>
+
+      <text x="75" y="324" data-i18n="arch.cam">Camera image</text>
+      <text x="1085" y="324" data-i18n="arch.out1">Path to</text>
+      <text x="1085" y="344" data-i18n="arch.out2">steer along</text>
+      <text x="289" y="57" data-i18n="arch.jepa1">MilliTopo</text>
+      <text x="289" y="80"><tspan data-i18n="arch.jepa2">recognizes the place</tspan></text>
+      <text class="word" x="550" y="69" id="arch-word">Straight</text>
+      <text class="left" x="632" y="68" data-i18n="arch.cmd_lbl">Command</text>
+      <text class="left big" x="188" y="150" data-i18n="arch.frame">Closed-loop driving controller (0% repeat GPS)</text>
+      <text class="left" x="190" y="352" data-i18n="arch.enc1">Local lane &amp;</text>
+      <text class="left" x="190" y="372"><tspan data-i18n="arch.enc2">road preview</tspan></text>
+      <text class="left" x="434" y="362" style="font-size:14.5px" data-i18n="arch.head_lbl">Planning head</text>
+      <text class="dim" x="495" y="228" style="font-size:15px" data-i18n="arch.b1">Fork paths</text>
+      <text class="dim" x="635" y="248" style="font-size:15px" data-i18n="arch.b2a">Branch</text>
+      <text class="dim" x="635" y="268" style="font-size:15px" data-i18n="arch.b2b">select</text>
+      <text class="dim" x="773" y="248" style="font-size:15px" data-i18n="arch.b3a">Safety ACC</text>
+      <text class="dim" x="773" y="268" style="font-size:14px" data-i18n="arch.b3b">cars &amp; peds</text>
+      <text class="dim" x="911" y="228" style="font-size:15px" data-i18n="arch.b4">Pure pursuit</text>
+      <text class="dim" x="773" y="341" style="font-size:14.5px" data-i18n="arch.road">Local lane geometry &amp; obstacle clearance</text>
+      <text x="550" y="409" data-i18n="arch.opt1">NeuralPilot RGB option</text>
+      <text x="550" y="429"><tspan data-i18n="arch.opt2">learned waypoint head</tspan></text>
+      <text class="left" x="684" y="419"><tspan data-i18n="arch.opt_note">drop-in pure-RGB follower, no lane geometry</tspan></text>
+    </svg>
+  </div>
+
+  <h3 class="loop" data-i18n="loop.h3">Working together on closed-loop drives in the simulator</h3>
+  <div class="tabs" id="drive-tabs" role="group" aria-label="Simulator drive"></div>
+  <div class="chain">
+    <div class="link one">
+      <h4><i>1</i><span data-i18n="chain.1">MilliTopo finds the place</span></h4>
+      <div class="spot">
+        <canvas id="ref" width="384" height="216" role="img" aria-label="Matched daytime map photo"></canvas>
+        <svg id="plan" role="img" aria-label="Route trajectory from above"></svg>
+      </div>
+    </div>
+    <div class="link two">
+      <h4><i>2</i><span data-i18n="chain.2">It sends the command</span></h4>
+      <div class="sign" id="sign"><svg viewBox="0 0 48 48" aria-hidden="true"><path/></svg><b></b></div>
+    </div>
+    <div class="link last">
+      <h4><i>3</i><span data-i18n="chain.3">The controller plans the path and steers</span></h4>
+      <div class="view">
+        <canvas id="cam" width="768" height="432" role="img" aria-label="Onboard camera view with planned steering path"></canvas>
+        <button id="play" type="button">Play</button>
+      </div>
+    </div>
+  </div>
+  <p class="says" id="drive-says"></p>
+  <p class="note" data-i18n="drive.note">Locked city-scale test on Town12 (20.8 km map, 12,203 nodes): 6/6 arrivals (100%), 24/24 turns, 0 collisions, 88.9% fewer teleports vs Student alone. In the simulator the lane follower reads true lane geometry, ego pose and other actors; MilliTopo supplies only the turn command.</p>
+  <video id="film" muted loop playsinline preload="auto"></video>
+</div></section>
+
+<section class="in" id="compare">
+  <div class="head">
+    <h2 data-i18n="vs.h2">The same photo, answered by five encoders</h2>
+    <p data-i18n="vs.lead">Offline accuracy ignores speed. On a Jetson Orin Nano, DINOv2-SALAD needs 1.2 s per frame on the ARM CPU (64 ms on GPU) and MilliTopo 21 ms (5.8 ms on GPU). The 10 / 20 Hz bars below replay each drive with latencies measured on a laptop CPU.</p>
+  </div>
+  <div class="mode-row">
+    <div class="tabs" id="versus-tabs" role="group" aria-label="Benchmark"></div>
+    <div class="tabs" id="versus-modes" role="group" aria-label="Camera stream rate"></div>
+  </div>
+  <div class="versus" id="versus">
+    <figure class="asked">
+      <img id="versus-live" alt="Camera photo">
+      <figcaption><span data-i18n="vs.asked">Camera photo</span></figcaption>
+    </figure>
+  </div>
+  <div class="run">
+    <button class="btn" id="versus-go" type="button"></button>
+    <input type="range" id="versus-at" min="0" value="0" step="1" aria-label="Photo along the drive">
+  </div>
+  <div class="whole">
+    <div><h3 id="versus-over"></h3><p class="says" id="versus-says"></p></div>
+    <div class="bars" id="versus-bars"></div>
+  </div>
+  <p class="note" data-i18n="vs.note">Photos are selected examples of single-photo lookup where the methods disagree. Bars report whole-drive accuracy (&lt;5 m %) with CPU latency coupling. Boreas and Ithaca365 streams are distance keyframes (about 4–5 Hz); “10 / 20 Hz” mean latency counted ×1 / ×2.</p>
+
+  <div class="whole cal-whole">
+    <div>
+      <h3 data-i18n="cal.h3">Label-free cosine calibration &amp; safety margin guard</h3>
+      <p class="says" data-i18n="cal.says">Two teach-map quantiles align each encoder's cosine scale with zero test labels. The margin guard (q_pos − q_neg95 &lt; 0) caught every severe collapse in 30 tests, but also rejects some calibrations that would have helped.</p>
+      <div class="dbar-legend">
+        <span><i class="sw sw-no"></i><b data-i18n="cal.leg_before">Uncalibrated / unguarded</b></span>
+        <span><i class="sw sw-us"></i><b data-i18n="cal.leg_after">Label-free calibration with margin guard</b></span>
+      </div>
+    </div>
+    <div class="dbars" id="cal-bars"></div>
+  </div>
+</section>
+
+<section class="tint" id="size"><div class="in">
+  <div class="head">
+    <h2 data-i18n="size.h2">Fast on Jetson Orin, with a tiny map</h2>
+    <p data-i18n="size.lead">Instead of storing raw photos or huge 8,448-D vectors, MilliTopo compresses a 20.8 km city map (12,203 places) to 0.47 MB of 1-bit codes — 1.41 MB total global RAM with routing graph.</p>
+  </div>
+
+  <div class="cityscale">
+    <div class="t12-col">
+      <div class="tabs" id="town12-tabs" role="group" aria-label="Town12 city map view"></div>
+      <div class="t12-card">
+        <svg id="town12-svg" viewBox="0 0 640 420" role="img" aria-label="Town12 20.8 km 12,203-node topological map"></svg>
+        <div class="t12-legend" id="town12-legend"></div>
+      </div>
+      <p class="t12-says" id="town12-says"></p>
+    </div>
+    <div class="tier-stack">
+      <article class="tier"><i>1</i><div><h3 data-i18n="t12.t1_h">Tier 1 · SE(2) pose-graph &amp; routing CSR (0.69 MB)</h3><p data-i18n="t12.t1_p">Offline SE(2) pose-graph optimization tightens 852 noisy consumer-GPS loops from 9.63 m down to 0.55 m in 1.58 s CPU, storing 13,825 CSR edges, 10 m spatial buckets, and reverse-Dijkstra next-hop pointers.</p></div></article>
+      <article class="tier"><i>2</i><div><h3 data-i18n="t12.t2_h">Tier 2 · 1-bit IVF-RaBitQ global codes (0.47 MB)</h3><p data-i18n="t12.t2_p">Each place packs a 40-byte Haar-rotated 1-bit sign code (25.6× smaller than 11.92 MB FP32; 1.41 MB total global RAM), searched at cold start in 0.39 ms (laptop) using 64-bit SWAR popcount (8.8× faster than exact FP32).</p></div></article>
+      <article class="tier"><i>3</i><div><h3 data-i18n="t12.t3_h">Tier 3 · mmap 7×12 INT8 patches &amp; LS2 corridor (1.13 MB)</h3><p data-i18n="t12.t3_p">7×12×32 INT8 patches stay on disk via read-only mmap (0 MB open RSS, 1.13 MB active) and verify only candidates inside the |S_t| ≤ 32 locked corridor or LS2 odometer ball (R_t ≤ 60 m) in about 1 ms on Orin — cutting teleports −88.9% (27 → 3) for 6/6 arrivals.</p></div></article>
+    </div>
+  </div>
+
+  <div class="tabs" id="size-tabs" role="group" aria-label="View"></div>
+  <div class="duel" id="duel"></div>
+  <p class="note" id="size-note"></p>
+</div></section>
+
+<section class="in" id="occlusion">
+  <div class="head">
+    <h2 data-i18n="occ.h2">Ignoring cars and rain that block the road</h2>
+    <p data-i18n="occ.lead">An optional 0.96M-parameter patch world model predicts how the road should look after moving forward. When a car or box blocks the view, its surprise spikes and MilliTopo masks those patches out before matching.</p>
+  </div>
+  <video id="occ-film" muted loop playsinline preload="none" aria-hidden="true" tabindex="-1"></video>
+  <div class="occ">
+    <figure><canvas id="occ-1" width="454" height="288"></canvas><figcaption data-i18n="occ.c1">Camera view (zero HUD)</figcaption></figure>
+    <figure><canvas id="occ-2" width="454" height="288"></canvas><figcaption data-i18n="occ.c2">7×12 patch surprise</figcaption></figure>
+    <div class="occ-big">
+      <canvas id="occ-3" width="454" height="288"></canvas>
+      <figcaption data-i18n="occ.c3">Masked view used for matching</figcaption>
+      <button class="btn" id="occ-go" type="button">Play</button>
+    </div>
+  </div>
+  <p class="note" data-i18n="occ.note">Unseen Town15 at night yielding to a yellow taxi (3.92 ms on a laptop CPU). Raises nuScenes dynamic occlusion from 83.4% to 92.6%, Town03 40% occlusion from 82.5% to 88.0% and Ithaca365 night from 39.5% to 55.8%, but trails the default stack on unlit Boreas night (−2.25 pp) and Segway NCLT (−6.04 pp).</p>
+</section>
+
+<section class="in distill-sec" id="distill">
+  <div class="head">
+    <h2 data-i18n="dist.h2">Distilling two daytime teachers into a 1.69M all-weather student</h2>
+    <p data-i18n="dist.lead">MilliTopo's core training method is asymmetric: frozen DINOv2-SALAD (87.8M) and EigenPlaces-R50 (27.7M) only ever see clean daylight photos, while the 1.69M MobileNetV4 student learns to map rain, unlit night, snow and vehicle cutouts onto the same daytime geometry — then drops both teachers completely at export (0 ms live).</p>
+  </div>
+
+  <div class="scroll" tabindex="0">
+    <svg class="dstage" id="distill-svg" viewBox="0 0 1160 398" role="img" aria-label="Day-anchored dual-teacher distillation diagram and real 8x8 cross-weather Gram matrices">
+      <defs>
+        <linearGradient id="gram-grad" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#eaf2fb"/>
+          <stop offset="45%" stop-color="#6fa6f7"/>
+          <stop offset="100%" stop-color="#0a3ec9"/>
+        </linearGradient>
+      </defs>
+
+      <!-- Left column: Clean daylight & All-weather inputs -->
+      <text x="86" y="24" style="font-size:14px" data-i18n="dist.in_day">Clean daylight I_day</text>
+      <rect class="dframe" x="6" y="36" width="160" height="98"/>
+      <svg x="8" y="38" width="156" height="94" viewBox="0 0 360 216"><image href="media/method/sim_day.webp" width="360" height="216" preserveAspectRatio="xMidYMid slice"/></svg>
+      <text class="sub" x="86" y="152" data-i18n="dist.in_day_sub1">511K GSV-Cities + CARLA</text>
+      <text class="sub" x="86" y="168" data-i18n="dist.in_day_sub2">22 cities · 0% Toronto / VN</text>
+
+      <text x="86" y="210" style="font-size:14px" data-i18n="dist.in_aug">Same place, bad weather</text>
+      <rect class="dframe" x="6" y="222" width="160" height="98"/>
+      <svg x="8" y="224" width="156" height="94" viewBox="0 0 360 216"><image href="media/method/sim_rain.webp" width="360" height="216" preserveAspectRatio="xMidYMid slice"/></svg>
+      <text class="sub" x="86" y="338" data-i18n="dist.in_aug_sub1">Rain · night · snow · glare</text>
+      <text class="sub" x="86" y="354" data-i18n="dist.in_aug_sub2">&amp; vehicle cutouts</text>
+
+      <!-- Middle-Left: Frozen Dual Teachers (top) + Shared 1.69M Student (bottom) -->
+      <rect class="dteach" x="216" y="16" width="250" height="148"/>
+      <text x="341" y="42" style="font-size:14.5px" data-i18n="dist.teach_h">Frozen day teachers (115.5M)</text>
+      <rect class="dpill" x="232" y="54" width="218" height="30"/>
+      <text class="mid" x="341" y="74">DINOv2-SALAD · 87.8M · 512-D</text>
+      <rect class="dpill" x="232" y="92" width="218" height="30"/>
+      <text class="mid" x="341" y="112">EigenPlaces-R50 · 27.7M · 2048-D</text>
+      <text class="warn" x="341" y="148" data-i18n="dist.teach_foot">Daylight ONLY · Dropped (0 ms live)</text>
+
+      <text class="sub" x="341" y="186" data-i18n="dist.asym_note">Teachers never see night, snow or rain</text>
+
+      <rect class="dstud" x="216" y="200" width="250" height="168"/>
+      <text class="on" x="341" y="232" style="font-size:15.5px" data-i18n="dist.stud_h">Shared 1.69M Student</text>
+      <text class="on-sub" x="341" y="253">MobileNetV4-Small · 5-region GeM</text>
+      <rect class="dtag1" x="232" y="268" width="104" height="32"/>
+      <text class="on" x="284" y="289" style="font-size:13px">z_day (256-D)</text>
+      <rect class="dtag2" x="346" y="268" width="104" height="32"/>
+      <text class="on" x="398" y="289" style="font-size:13px">z_aug (256-D)</text>
+      <text class="live" x="341" y="328" data-i18n="dist.stud_rt">ONNX · 0.8 ms on Orin GPU</text>
+      <text class="on-sub" x="341" y="349" data-i18n="dist.stud_patch">+ 7×12 dense spatial patches</text>
+
+      <!-- Middle-Right: Day-Anchored Loss Bridge -->
+      <rect class="dloss" x="502" y="26" width="234" height="342"/>
+      <text class="on" x="619" y="56" style="font-size:15.5px" data-i18n="dist.loss_h">Day-Anchored Losses</text>
+
+      <rect class="dcard-s" x="518" y="74" width="202" height="74"/>
+      <text x="619" y="98" style="font-size:14px">KD-Gram (3.5×)</text>
+      <text class="accent" x="619" y="118" data-i18n="dist.l1_a">Match daytime Gram R_day</text>
+      <text class="sub" x="619" y="136">‖Z_aug Z_dayᵀ − R_day‖²</text>
+
+      <rect class="dcard-s" x="518" y="160" width="202" height="74"/>
+      <text x="619" y="184" style="font-size:14px">KD-Feat (1.8×)</text>
+      <text class="accent" x="619" y="204" data-i18n="dist.l2_a">Linear heads → 512D + 2048D</text>
+      <text class="sub" x="619" y="222" data-i18n="dist.l2_b">discarded at ONNX export</text>
+
+      <rect class="dcard-s" x="518" y="246" width="202" height="104"/>
+      <text x="619" y="269" style="font-size:13.5px" data-i18n="dist.l3_h">Weather Align + VICReg</text>
+      <text class="accent" x="619" y="289">z_aug → stopgrad(z_day) (1.2×)</text>
+      <text class="sub" x="619" y="307">Multi-Sim (1.2×) + SupCon (0.8×)</text>
+      <text class="good" x="619" y="330" data-i18n="dist.l3_rank">Var (5.0×) → rank 12.9 → 25.0</text>
+
+      <!-- Right: 3 Real 8x8 Cross-Weather Relational Gram Matrices -->
+      <rect class="dgram-box" x="772" y="16" width="384" height="366"/>
+      <text x="964" y="44" style="font-size:14.5px" data-i18n="dist.gram_h">Real 8×8 Relational Gram (Toronto Snow→Day)</text>
+      <text class="sub" x="964" y="64" data-i18n="dist.gram_sub">Sharp diagonal = same place stays distinct across weather</text>
+
+      <text x="844" y="96" style="font-size:12.5px" data-i18n="dist.g_teach">Teachers (day)</text>
+      <g id="gram-teach" transform="translate(792 106)"></g>
+      <rect class="gram-ring" x="792" y="106" width="104" height="104"/>
+      <text class="sub" x="844" y="230" id="gram-m-teach"></text>
+
+      <text class="accent" x="964" y="96" style="font-size:12.5px;font-weight:800" data-i18n="dist.g_dist">Distilled 1.69M</text>
+      <g id="gram-distill" transform="translate(912 106)"></g>
+      <rect class="gram-ring ours" x="912" y="106" width="104" height="104"/>
+      <text class="accent" x="964" y="230" style="font-weight:800" id="gram-m-dist"></text>
+
+      <text class="warn" x="1084" y="96" style="font-size:12.5px" data-i18n="dist.g_not">No-Teacher</text>
+      <g id="gram-noteach" transform="translate(1032 106)"></g>
+      <rect class="gram-ring no" x="1032" y="106" width="104" height="104"/>
+      <text class="warn" x="1084" y="230" id="gram-m-not"></text>
+
+      <!-- Colorbar legend & takeaway pill -->
+      <text class="sub left" x="792" y="268" data-i18n="dist.g_low">Low cos</text>
+      <rect x="854" y="257" width="218" height="12" rx="4" fill="url(#gram-grad)"/>
+      <text class="sub" x="1110" y="268" data-i18n="dist.g_high">High cos</text>
+
+      <rect class="dnote-box" x="792" y="294" width="344" height="68"/>
+      <text x="964" y="321" style="font-size:13px" data-i18n="dist.g_take1">Same 1.69M weights · Same 511K data · 4,000 steps</text>
+      <text class="accent" x="964" y="344" style="font-size:12.5px;font-weight:700" data-i18n="dist.g_take2">Only change: Day-Anchored Teacher KD (0 ms live)</text>
+
+      <!-- Connecting wires & arrowheads -->
+      <g class="dwire"><path d="M166 85H208M188 85V236H208M166 271H208M466 88H494M466 284H494M736 196H764"/></g>
+      <g class="dtip"><path d="M216 85l-10-5.5v11zM216 236l-10-5.5v11zM216 271l-10-5.5v11zM502 88l-10-5.5v11zM502 284l-10-5.5v11zM772 196l-10-5.5v11z"/></g>
+    </svg>
+  </div>
+  <p class="note" data-i18n="dist.svg_note">Real 8×8 cosine similarity matrices across 8 matched places on Boreas (Jan 2021 heavy snowstorm vs Nov 2020 daylight map). Margin reports mean diagonal minus max off-diagonal similarity.</p>
+
+  <h3 class="distill-sub" data-i18n="dist.duel_h3">Same 1.69M network, with vs without Day-Anchored Teachers</h3>
+  <div class="tabs" id="distill-tabs" role="group" aria-label="Distillation city comparison"></div>
+  <div class="distill-cards">
+    <figure class="dcard asked">
+      <img id="dist-q-img" alt="Camera photo today">
+      <figcaption><span data-i18n="dist.c_today">Camera photo today</span><small id="dist-q-tag"></small></figcaption>
+      <div class="pca-strip"><svg id="dist-pca-q" viewBox="0 0 120 70" role="img" aria-label="Distilled 7x12 PCA patch map on query"></svg><span data-i18n="dist.pca_q">Distilled 7×12 patches (today)</span></div>
+    </figure>
+    <figure class="dcard no" id="dist-not-card">
+      <img id="dist-not-img" alt="Place found without teachers">
+      <figcaption><span data-i18n="dist.c_not">1.69M without teachers</span><small id="dist-not-err"></small></figcaption>
+      <div class="pca-strip"><svg id="dist-pca-not" viewBox="0 0 120 70" role="img" aria-label="No-Teacher 7x12 PCA patch map on query"></svg><span data-i18n="dist.pca_not">No-Teacher 7×12 patches (today)</span></div>
+    </figure>
+    <figure class="dcard ours" id="dist-dist-card">
+      <img id="dist-dist-img" alt="Place found with Day-Anchored Distillation">
+      <figcaption><span data-i18n="dist.c_dist">MilliTopo 1.69M (Distilled)</span><small id="dist-dist-err"></small></figcaption>
+      <div class="pca-strip"><svg id="dist-pca-dist" viewBox="0 0 120 70" role="img" aria-label="Distilled 7x12 PCA patch map on daylight map"></svg><span data-i18n="dist.pca_dist">Distilled 7×12 patches (day map)</span></div>
+    </figure>
+  </div>
+  <div class="run">
+    <button class="btn" id="distill-go" type="button">Play</button>
+    <input type="range" id="distill-at" min="0" value="0" step="1" aria-label="Distillation example photo">
+  </div>
+  <p class="note" data-i18n="dist.duel_note">Both 1,692,641-parameter checkpoints run on identical unseen drives (0% Toronto and 0% Vietnam in training). Left and right 7×12 grids share one joint PCA basis so matching colors reveal daylight-to-weather patch invariance. The public DINOv2-SALAD teacher was itself trained on GSV-Cities, which includes Toronto. Photos shown are selected examples.</p>
+
+  <div class="whole distill-whole">
+    <div>
+      <h3 data-i18n="dist.ab_h3">Controlled ablation: removing only the two teachers</h3>
+      <p class="says" data-i18n="dist.ab_says">Teachers removed, everything else identical. Over 3 seeds distillation helps on Boreas and NCLT; unlit night varies widely between seeds, and on Ithaca365 the student without teachers is not worse.</p>
+      <div class="dbar-legend">
+        <span><i class="sw sw-no"></i><b data-i18n="dist.leg_not">1.69M without teachers</b></span>
+        <span><i class="sw sw-us"></i><b data-i18n="dist.leg_dist">MilliTopo 1.69M (Distilled)</b></span>
+      </div>
+    </div>
+    <div class="dbars" id="distill-bars"></div>
+  </div>
+</section>
+
+<section class="tint" id="method"><div class="in">
+  <div class="head">
+    <h2 data-i18n="method.h2">How MilliTopo works</h2>
+    <p data-i18n="method.lead">Two frozen daytime teachers distill weather invariance into one 1.69M encoder. At runtime, MilliTopo packs places into a 1.41 MB 1-bit + INT8 patch map, guards cosine scales with zero labels, and tracks the car in 5.8 ms per frame on a Jetson Orin Nano.</p>
+  </div>
+  <div class="scroll" tabindex="0">
+    <svg class="stage" id="stage" viewBox="-3 0 1188 686" role="img" aria-label="Diagram of MilliTopo">
+      <!-- Top training-only dual-teacher distillation strip -->
+      <rect class="teach-box" x="184" y="6" width="236" height="72"/>
+      <text x="302" y="30" style="font-size:14.5px" data-i18n="st.teach1">Frozen day teachers</text>
+      <text x="302" y="50" style="font-size:12.5px;font-weight:600;fill:#4d6475" data-i18n="st.teach2">DINOv2-SALAD + EigenPlaces-R50</text>
+      <text x="302" y="68" style="font-size:11.5px;font-weight:700;fill:#0f5bff" data-i18n="st.teach3">training only · 0 ms live</text>
+
+      <svg x="438" y="10" width="103" height="62" viewBox="0 0 360 216"><image href="media/method/sim_day.webp" width="360" height="216"/></svg>
+      <svg x="547" y="10" width="103" height="62" viewBox="0 0 360 216"><image href="media/method/sim_rain.webp" width="360" height="216"/></svg>
+      <text class="left" x="664" y="32" style="font-size:15px" data-i18n="st.sim1">Day-anchored distillation</text>
+      <text class="left" x="664" y="52" style="font-size:13px;font-weight:600;fill:#4d6475" data-i18n="st.sim2">KD-Gram + KD-Feat + weather align</text>
+      <text class="left" x="664" y="70" style="font-size:12.5px;font-weight:500;fill:#4d6475" data-i18n="st.sim3">same place: clean day vs rain, night &amp; cutouts</text>
+
+      <!-- Main runtime model container -->
+      <rect class="model" x="184" y="98" width="782" height="572"/>
+      <text class="left step" x="284" y="126" data-i18n="st.name">MilliTopo — 5.8 ms per frame on Jetson Orin</text>
+
+      <!-- Left external input photos -->
+      <rect class="card" x="8" y="184" width="160" height="96"/>
+      <rect class="card" x="4" y="188" width="160" height="96"/>
+      <svg x="0" y="192" width="160" height="96" viewBox="0 0 480 288"><image href="media/method/map.webp" width="480" height="288"/></svg>
+      <svg x="0" y="440" width="160" height="96" viewBox="0 0 480 288"><image href="media/method/live.webp" width="480" height="288"/></svg>
+      <text x="80" y="312" data-i18n="st.first">First drive</text>
+      <text x="80" y="332" style="font-size:12.5px;font-weight:600;fill:#4d6475" data-i18n="st.first_sub">SE(2) pose-graph (0.55 m)</text>
+      <text x="80" y="560" data-i18n="st.today">Today</text>
+      <text x="80" y="580" style="font-size:11.5px;font-weight:600;fill:#4d6475" data-i18n="st.today_sub">cam + wheel/gyro (0% GPS)</text>
+
+      <!-- Tall Student encoder pillar -->
+      <rect class="net" x="196" y="140" width="112" height="512"/>
+      <text class="on" x="252" y="346" style="font-size:14px" data-i18n="st.enc1">1.69M Student</text>
+      <text class="on how" x="252" y="368" style="font-size:12.5px" data-i18n="st.enc2">MobileNetV4</text>
+      <text class="on why" x="252" y="398" style="font-size:12.5px" data-i18n="st.enc3">256-D global +</text>
+      <text class="on why" x="252" y="417" style="font-size:12.5px" data-i18n="st.enc4">7×12 patches</text>
+      <text class="on how" x="252" y="448" style="font-size:13px" data-i18n="st.enc5">0.8 ms Orin GPU</text>
+
+      <!-- Top Row: Fast 4.00 ms Core -->
+      <rect class="filter" x="328" y="140" width="166" height="282"/>
+      <text class="on" x="411" y="168" style="font-size:16px" data-i18n="st.f1">1-bit RaBitQ map</text>
+      <text class="on how" x="411" y="189" style="font-size:13px" data-i18n="st.f2">40 B/node · 0.47 MB</text>
+      <text class="on why" x="411" y="214" style="font-size:13px" data-i18n="st.f3">25.6× smaller RAM</text>
+      <text class="on why" x="411" y="233" style="font-size:13px" data-i18n="st.f4">1-bit search (audit)</text>
+      <text class="on why" x="411" y="398" style="font-size:13px" data-i18n="st.f5">map and today</text>
+      <g id="grid-map" transform="translate(338 290) scale(.60)"></g>
+      <g id="grid-live" transform="translate(414 290) scale(.60)"></g>
+
+      <rect class="card round" x="518" y="140" width="222" height="282"/>
+      <text class="ink" x="629" y="168" style="font-size:16px" data-i18n="st.m1">Trimmed patch match</text>
+      <text class="ink how" x="629" y="189" style="font-size:13px" data-i18n="st.m2">top-60% 7×12 INT8 MNN</text>
+      <text class="ink why" x="629" y="210" style="font-size:12.5px" data-i18n="st.m3">longest bar = best match</text>
+      <g id="rows"></g>
+
+      <rect class="filter" x="764" y="140" width="188" height="282"/>
+      <text class="on" x="858" y="168" style="font-size:15.5px" data-i18n="st.t1">Margin guard &amp; belief</text>
+      <text class="on how" x="858" y="189" style="font-size:12.5px" data-i18n="st.t2">q_pos − q_neg95 (0 labels)</text>
+      <text class="on why" x="858" y="214" style="font-size:13px" data-i18n="st.t3">wheel/gyro [t−1 → t]</text>
+      <text class="on why" x="858" y="233" style="font-size:13px" data-i18n="st.t4">sparse |S_t| ≤ 32</text>
+      <rect class="pill" x="774" y="262" width="168" height="46"/>
+      <text x="858" y="291" style="font-size:13.5px" data-i18n="st.t5">Corridor on route</text>
+      <path class="next" d="M858 312v18M851 324l7 8 7-8"/>
+      <rect class="pill" x="774" y="338" width="168" height="46"/>
+      <text x="858" y="367" style="font-size:13.5px" data-i18n="st.t6">Best place in it</text>
+
+      <!-- Bottom Row: Optional Module -->
+      <rect class="cond" x="328" y="452" width="624" height="200"/>
+      <text class="on" x="640" y="482" style="font-size:15.5px" data-i18n="st.w1">Patch world model (0.96M)</text>
+      <text class="on how" x="640" y="504" style="font-size:12.5px" data-i18n="st.w2">SE(2) [Δx, Δy, Δθ] → 7×12 mask</text>
+      <svg x="490" y="520" width="136" height="86" viewBox="0 0 360 228"><image href="media/method/occ_live.webp" width="360" height="228"/></svg>
+      <svg x="654" y="520" width="136" height="86" viewBox="0 0 360 228"><image href="media/method/occ_mask.webp" width="360" height="228"/></svg>
+      <path class="next" d="M630 563h18M642 556l7 7-7 7"/>
+      <text class="on why" x="640" y="632" style="font-size:12.5px" data-i18n="st.w3">nuScenes 83.4% → 92.6% · optional</text>
+
+      <!-- Right external outputs -->
+      <rect class="hit" x="996" y="220" width="184" height="118"/>
+      <svg x="1001" y="225" width="174" height="104" viewBox="0 0 480 288"><image href="media/method/map.webp" width="480" height="288"/></svg>
+      <text x="1088" y="363" data-i18n="st.out1">Place found</text>
+
+      <rect class="card round" x="994" y="464" width="188" height="154"/>
+      <circle cx="1038" cy="540" r="28" fill="#1f8fe0" stroke="#004776" stroke-width="3"/>
+      <path d="M1044 554V540Q1044 534 1038 534H1026M1033 527l-8 7 8 7" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text class="left ink" x="1077" y="517" style="font-size:15px" data-i18n="st.o1">Turn left</text>
+      <text class="left ink why" x="1077" y="545" style="font-size:13.5px" data-i18n="st.o2">1.4 MB map</text>
+      <text class="left ink why" x="1077" y="571" style="font-size:13.5px" data-i18n="st.o3">5.8 ms on Orin</text>
+      <text x="1088" y="646" data-i18n="st.out2">Turn command</text>
+
+      <g class="wire"><path d="M168 240H190M160 488H190M304 278H320M494 278H510M740 278H756M952 278H986M304 540H320M952 540H986M858 422V444"/></g>
+      <g class="wire-dash"><path d="M252 78V132M438 41H424"/></g>
+      <g class="tip"><path d="M198 240l-11-6v12zM198 488l-11-6v12zM328 278l-11-6v12zM518 278l-11-6v12zM764 278l-11-6v12zM996 278l-11-6v12zM328 540l-11-6v12zM994 540l-11-6v12zM858 452l-6-11h12zM252 140l-6-11h12zM420 41l11-6v12z"/></g>
+    </svg>
+  </div>
+  <p class="note" data-i18n="method.note">Real photos, real Student 7×12 PCA patch grids, and real similarity bars from Toronto (Nov 2020 daylight vs Jan 2021 snowstorm).</p>
+
+  <div class="pillars">
+    <article class="pillar"><i>1</i><div><h3 data-i18n="pil.1_h">Day-anchored dual-teacher distillation</h3><p data-i18n="pil.1_p">Two frozen teachers (DINOv2-SALAD 512-D and EigenPlaces-R50 2048-D) supervise only clean daytime photos while the 1.69M MobileNetV4 student encodes paired rain, night, snow, glare and vehicle cutouts via relational Gram + feature distillation. Both teachers are discarded at export (0 ms runtime), doubling feature rank (12.9 → 25.0) and lifting Boreas 85.9% → 91.7% and NCLT 11.8% → 29.8% over no-teacher training (3-seed means).</p></div></article>
+    <article class="pillar"><i>2</i><div><h3 data-i18n="pil.2_h">Two-tier 1-bit &amp; trimmed INT8 patch map</h3><p data-i18n="pil.2_p">Offline SE(2) pose-graph optimization tightens noisy first-drive GPS loops from 9.63 m to 0.55 m in 1.58 s CPU. Each place stores a 40-byte Haar-rotated 1-bit RaBitQ code in RAM (0.47 MB for 20.8 km, 25.6× smaller, 0.39 ms SWAR popcount search on a laptop) plus 7×12×32 INT8 patches on disk via mmap, scored by shifted trimmed top-60% (50/84) mutual nearest neighbors (about 1 ms on Orin) so up to 40% occlusion is ignored. Note: the reported accuracies were measured with full-precision search; the 1-bit index was only audited separately (recall@1 0.33, recall@16 0.88).</p></div></article>
+    <article class="pillar"><i>3</i><div><h3 data-i18n="pil.3_h">Label-free margin guard &amp; sparse corridor belief</h3><p data-i18n="pil.3_p">Different encoders produce incompatible cosine ranges. MilliTopo calibrates each map offline from three first-drive quantiles (q_neg, q_pos, q_neg95) and reverts to raw cosine whenever q_pos &lt; q_neg95 (calibration adds +63 to +71 pp on MegaLoc; the guard, designed after seeing Boreas and NCLT, missed no severe collapse in 30 city×encoder tests but costs MilliTopo 93.7 → 91.0% on Boreas). Online, wheel odometry and yaw gyro advance a sparse |S_t| ≤ 32 corridor belief ([t−1 → t]) with kinematic confirmation (−88.9% city-scale teleports).</p></div></article>
+    <article class="pillar"><i>4</i><div><h3 data-i18n="pil.4_h">Optional SE(2) patch world model</h3><p data-i18n="pil.4_p">A 0.96M-parameter patch world model predicts the next 7×12 patches from the car's motion and down-weights regions blocked by cars (nuScenes 83.4% → 92.6%). It is optional: on unlit Boreas night and Segway NCLT it does worse than the default stack (−2.25 and −6.04 pp).</p></div></article>
+  </div>
+</div></section>
+
+<section class="in" id="results">
+  <div class="head">
+    <h2 data-i18n="res.h2">Benchmarks</h2>
+    <p data-i18n="res.lead">Within 5 m. On a Jetson Orin Nano one MilliTopo frame takes 5.8 ms on the GPU or 21.4 ms on the ARM CPU. With a GPU, EigenPlaces-R50 (6.8 ms) is nearly as fast; the gap is large without one.</p>
+  </div>
+
+  <div class="scroll"><table>
+    <caption data-i18n="res.t1_cap">Right place found within 5 m, across four driving benchmarks (in %)</caption>
+    <thead><tr>
+      <th>Method</th>
+      <th>Boreas<small>12 drives, 95.2 km</small></th>
+      <th>Boreas Night<small>unlit suburb</small></th>
+      <th>NCLT<small>5 Segway drives</small></th>
+      <th>Ithaca365<small>night + snow</small></th>
+    </tr></thead>
+    <tbody>
+      <tr class="tsep"><th colspan="5" data-i18n="res.t1_g1">Real-time on CPU (NCLT: vehicle-matched 10 Hz protocol)</th></tr>
+      <tr class="us"><th>MilliTopo<small>1.69M parameters · Orin: 5.8 ms GPU, 21.4 ms CPU</small></th><td><b>93.70</b></td><td><b>54.30</b></td><td>25.29</td><td>52.95</td></tr>
+      <tr><th>CosPlace-R18<small>11.4M parameters</small></th><td>91.69</td><td>6.76</td><td>64.91</td><td>51.92</td></tr>
+      <tr><th>EigenPlaces-R18<small>11.4M parameters</small></th><td>91.62</td><td>4.39</td><td>67.85</td><td>59.01</td></tr>
+      <tr><th>CosPlace-R50<small>24.6M parameters</small></th><td>91.91</td><td>8.68</td><td>68.28</td><td>52.27</td></tr>
+      <tr><th>EigenPlaces-R50<small>27.7M parameters · Orin: 6.8 ms GPU, 211 ms CPU</small></th><td>91.56</td><td>3.43</td><td>70.55</td><td>59.12</td></tr>
+      <tr class="tsep"><th colspan="5" data-i18n="res.t1_g2">Offline large-transformer reference (too slow to run on every frame on a CPU)</th></tr>
+      <tr class="tref"><th>DINOv2-SALAD<small>87.8M transformer · Orin: 64 ms GPU, 1.2 s CPU</small></th><td>99.37</td><td>98.01</td><td>70.88</td><td>86.07</td></tr>
+      <tr class="tref"><th>MegaLoc<small>228.6M transformer</small></th><td>95.66</td><td>54.07</td><td>74.89</td><td>75.78</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" data-i18n="res.t1_note">All methods use the same corridor tracker with label-free map-quantile calibration, without the margin guard. MilliTopo beats the four ResNets on Boreas (93.70%) and on unlit night, but is far behind them on NCLT (25.29% vs 64.9–70.6%). With the guard it scores 91.00 / 28.20 / 27.86 / 51.08%.</p>
+
+  <div class="scroll"><table>
+    <caption data-i18n="res.t2_cap">Speed on Jetson Orin Nano Super, and live-stream accuracy replayed with laptop CPU latency</caption>
+    <thead><tr>
+      <th>Method</th>
+      <th>Orin GPU<small>ms / frame</small></th>
+      <th>Orin ARM CPU<small>ms / frame</small></th>
+      <th>NCLT<small>10 Hz replay %</small></th>
+      <th>NCLT<small>20 Hz replay %</small></th>
+      <th>Ithaca365<small>10 Hz replay %</small></th>
+      <th>Ithaca365<small>20 Hz replay %</small></th>
+    </tr></thead>
+    <tbody>
+      <tr class="us"><th>MilliTopo<small>every frame</small></th><td><b>5.8</b></td><td><b>21.4</b></td><td>25.29</td><td>25.29</td><td>52.95</td><td>52.95</td></tr>
+      <tr><th>CosPlace-R18<small>11.4M parameters</small></th><td>—</td><td>—</td><td>64.91</td><td>64.91</td><td>51.92</td><td>51.92</td></tr>
+      <tr><th>EigenPlaces-R18<small>11.4M parameters</small></th><td>—</td><td>—</td><td>67.85</td><td>67.85</td><td>59.01</td><td>59.01</td></tr>
+      <tr><th>CosPlace-R50<small>24.6M parameters</small></th><td>—</td><td>—</td><td>68.28</td><td>68.28</td><td>52.27</td><td>52.27</td></tr>
+      <tr><th>EigenPlaces-R50<small>27.7M parameters</small></th><td>6.8</td><td>211</td><td>70.55</td><td>70.52</td><td>59.12</td><td>46.95</td></tr>
+      <tr><th>DINOv2-SALAD<small>87.8M transformer</small></th><td>64.0*</td><td>1,204</td><td>60.75</td><td>53.98</td><td>8.61</td><td>1.77</td></tr>
+      <tr><th>MegaLoc<small>228.6M transformer</small></th><td>—</td><td>—</td><td>66.72</td><td>54.87</td><td>8.45</td><td>1.80</td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" data-i18n="res.t2_note">Orin columns: full navigation tick, median, 2,958-node map; “—” was not measured; *CUDA FP32. In a 30 s real-clock test on the Orin ARM CPU (140 rain frames at 4.7 Hz) MilliTopo processed 140, EigenPlaces-R50 130 and DINOv2-SALAD 23. The percentage columns are replays with laptop (i7-13700H) latency, not Orin runs.</p>
+
+  <div class="scroll"><table>
+    <caption data-i18n="res.t3_cap">City-scale Town12 (20.8 km, 12,203 places) and optional patch world model</caption>
+    <thead><tr>
+      <th>Experiment</th>
+      <th>Metric</th>
+      <th>Default</th>
+      <th>Upgraded</th>
+      <th>Change</th>
+    </tr></thead>
+    <tbody>
+      <tr><th>Town12 closed-loop<small>6 runs per method, ~1.8 km routes on a 20.8 km map</small></th><td>Arrival / teleports &gt;18 m</td><td>5/6 · 27</td><td><b>6/6 · 3</b></td><td><b>−88.9% teleports</b></td></tr>
+      <tr><th>Ithaca365 night<small>primary repeat drive</small></th><td>Within 5 m (median)</td><td>39.45% (15.2 m)</td><td><b>55.75% (3.2 m)</b></td><td><b>+16.30 pp</b></td></tr>
+      <tr><th>Town03 heavy occlusion<small>40% center box</small></th><td>Top-16 patch match</td><td>82.50%</td><td><b>88.00%</b></td><td><b>+5.50 pp</b></td></tr>
+      <tr><th>nuScenes<small>27 unseen scenes</small></th><td>Top-1 within 5 m</td><td>83.40%</td><td><b>92.64%</b></td><td><b>+9.24 pp</b></td></tr>
+      <tr><th>Town15 night traffic<small>moving vehicles ROC-AUC</small></th><td>Box / moving object</td><td>0.676 / 0.757</td><td><b>0.827 / 0.872</b></td><td><b>+0.151 / +0.115</b></td></tr>
+    </tbody>
+  </table></div>
+  <p class="note" data-i18n="res.t3_note">All city-scale parameters were locked on a separate unseen town before testing Town12 across three seeds (zero collisions across all episodes). The optional 0.96M patch world model adds 3.92 ms on a laptop CPU for forward-facing automotive cameras in heavy traffic and night rain.</p>
+
+  <div class="bib-box">
+    <h3 style="color:#fff;font-size:16px;margin-bottom:10px" data-i18n="res.bib_h3">Cite MilliTopo</h3>
+    <button type="button" id="copy-bib" data-i18n="res.copy">Copy</button>
+    <pre id="bib-text">@article{millitopo2026,
+  title   = {MilliTopo: Distilled Compact Representations, Multi-Tier Node Indexing,
+             and Patch World Models for
+             Millisecond Visual Teach-and-Repeat},
+  author  = {Embodied Intelligent Lab, HCM-UTE},
+  journal = {Manuscript prepared for Robotics and Autonomous Systems (Elsevier)},
+  year    = {2026}
+}</pre>
+  </div>
+</section>
+
+<section class="in" id="limits">
+  <h2 data-i18n="lim.h2">Limitations</h2>
+  <div>
+    <p data-i18n="lim.p1">MilliTopo localizes along routes driven once before in daylight using a forward-facing camera, wheel speed and a yaw gyroscope, so it does not navigate unmapped roads. On completely unlit rural roads or under severe windshield glare, single-frame visual cues weaken and the tracker relies on odometry continuity.</p>
+    <p data-i18n="lim.p2"></p>
+  </div>
+</section>
+
+<footer><div class="in">
+  <div class="foot">
+    <img src="media/hcmute.png" alt="HCM-UTE" width="72" height="72">
+    <p>
+      <b data-i18n="foot.uni">Ho Chi Minh City University of Technology and Engineering</b>
+      <span data-i18n="foot.fac">Faculty of Mechanical Engineering</span>
+      <span><span data-i18n="foot.lab">This research was carried out by the </span><strong>Embodied Intelligent Lab</strong></span>
+    </p>
+  </div>
+  <h2 data-i18n="foot.credits_h2">Credits</h2>
+  <p data-i18n="foot.credits"></p>
+</div></footer>
+
+<script src="lib/leaflet.js"></script>
+<script src="data.js?v=11"></script>
+<script src="i18n.js?v=11"></script>
+<script src="app.js?v=11"></script>
+</body>
+</html>
